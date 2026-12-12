@@ -1,0 +1,2 @@
+1、msys2终端git status 乱码
+git config --global core.quotepath false
