@@ -14,27 +14,42 @@ mingw32-make -j8
 
 ## 运行
 
-直接双击项目根目录的 `SKFTools.exe`。根目录已包含 Qt 运行库、插件和以下厂家 DLL：
+直接双击项目根目录的 `SKFTools.exe`。根目录只保留 exe 和厂家 DLL：
 
 - `WTSKFInterface_x64.dll`
 - `UKeySC.dll`（x64，来自 `C:\Windows\System32\UKeySC.dll`）
+
+Qt 运行库来自系统中安装的 MSYS2 UCRT64 Qt，因此需要确保 `C:\msys64\ucrt64\bin` 在 Windows 的 PATH 中，并且排在可能包含同名 `zlib1.dll` 的其他目录之前。
 
 缺少 `UKeySC.dll` 时，`SKF_EnumDev` 会返回厂商码 `0x0F00000B`，即使 UKey 已插入。
 
 ## 发布
 
 ```bash
-./release.sh
+./build.sh
 ```
 
-脚本会重新构建，并把 `SKFTools.exe`、Qt 运行库、`WTSKFInterface_x64.dll`、`UKeySC.dll` 复制到 `release/`，最后对发布包执行一次自检。`release/` 是生成目录，每次都会清空重建。
+脚本会：
+
+- 重新构建根目录 `SKFTools.exe`
+- 在临时 staging 目录组装发布包（不会先删除旧 `release/`）
+- 用 `windeployqt` 收集 Qt 依赖，并复制厂家 DLL 和 MinGW 运行库
+- 执行发布包自检、GUI 冒烟测试，并检查设备是否枚举成功
+- 全部通过后原子替换 `release/`；失败时保留上一版
+
+构建机没有插入设备时，可以跳过设备检查：
+
+```bash
+SKFTOOLS_REQUIRE_DEVICE=0 ./build.sh
+```
 
 ## 目录
 
 - `gui/`：Qt 工程源码和 `build/` 中间产物
 - `src/`：32 位示例 `skf_enumdev`、`WTSKFInterface_x86.dll` 和 `UKeySC.dll`（x86）
 - `doc/`：接口文档
-- `release/`：发布包（由 `release.sh` 生成，仅 x64 GUI）
+- `release/`：发布包（由 `build.sh` 生成，仅 x64 GUI，自带 Qt 依赖）
+- `build.sh`：构建并生成发布包
 
 ## 功能
 
