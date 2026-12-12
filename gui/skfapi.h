@@ -1,0 +1,84 @@
+#pragma once
+
+#include <QByteArray>
+#include <QLibrary>
+#include <QString>
+#include <QStringList>
+
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+using SkfHandle = HANDLE;
+
+struct SkfDevInfo
+{
+    quint32 version = 0;
+    QString manufacturer;
+    QString issuer;
+    QString label;
+    QString serialNumber;
+    quint32 hwVersion = 0;
+    quint32 fwVersion = 0;
+    quint32 algoCapability = 0;
+    quint32 symAlgoCapability = 0;
+    quint32 asymAlgoCapability = 0;
+    quint32 extCapability = 0;
+    quint32 reserved = 0;
+};
+
+class SkfApi
+{
+public:
+    SkfApi() = default;
+    ~SkfApi();
+
+    SkfApi(const SkfApi &) = delete;
+    SkfApi &operator=(const SkfApi &) = delete;
+
+    bool load(const QString &filePath, QString *error = nullptr);
+    void unload();
+    bool isLoaded() const { return m_loaded; }
+    QString loadedPath() const { return m_loadedPath; }
+
+    bool hasFunction(const char *name);
+    QFunctionPointer resolve(const char *name);
+
+    long enumDev(QStringList &names, QString *error = nullptr);
+    long connectDev(const QString &name, SkfHandle *dev, QString *error = nullptr);
+    long disconnectDev(SkfHandle dev);
+    long getDevState(const QString &name, quint32 *state, QString *error = nullptr);
+    long getDevInfo(SkfHandle dev, SkfDevInfo &info, QByteArray *raw = nullptr,
+                    QString *error = nullptr);
+    long setLabel(SkfHandle dev, const QString &label, QString *error = nullptr);
+
+    long enumApplication(SkfHandle dev, QStringList &names, QString *error = nullptr);
+    long openApplication(SkfHandle dev, const QString &name, SkfHandle *app,
+                         QString *error = nullptr);
+    long closeApplication(SkfHandle app);
+    long verifyPin(SkfHandle app, quint32 pinType, const QString &pin,
+                   quint32 *retryCount, QString *error = nullptr);
+
+    long genRandom(SkfHandle dev, quint32 length, QByteArray &out, QString *error = nullptr);
+
+    long enumContainer(SkfHandle app, QStringList &names, QString *error = nullptr);
+    long openContainer(SkfHandle app, const QString &name, SkfHandle *container,
+                       QString *error = nullptr);
+    long closeContainer(SkfHandle container);
+    long getContainerType(SkfHandle container, quint32 *type, QString *error = nullptr);
+
+    static QString errorText(long rv);
+    static QString hex(long rv);
+
+private:
+    long fail(long rv, const char *what, QString *error) const;
+    bool missing(const char *name, QString *error) const;
+
+    QLibrary m_lib;
+    QString m_loadedPath;
+    bool m_loaded = false;
+};
