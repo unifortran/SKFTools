@@ -35,6 +35,7 @@ private slots:
     void readDeviceInfo();
     void applyLabel();
     void enumerateApplications();
+    void createApplication();
     void openSelectedApplication();
     void closeCurrentApplication();
     void verifyPin();
@@ -90,6 +91,7 @@ private:
     QPushButton *m_readInfoBtn = nullptr;
     QPushButton *m_setLabelBtn = nullptr;
     QPushButton *m_enumAppsBtn = nullptr;
+    QPushButton *m_createAppBtn = nullptr;
     QPushButton *m_openAppBtn = nullptr;
     QPushButton *m_closeAppBtn = nullptr;
     QPushButton *m_verifyPinBtn = nullptr;

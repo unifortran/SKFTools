@@ -38,6 +38,7 @@ int runSelfTest()
     out << "DLL path: " << QDir::toNativeSeparators(dllPath) << "\n";
 
     SkfApi api;
+    api.setTraceCallback([&out](const QString &line) { out << line << "\n"; });
     QString error;
     const bool loaded = api.load(dllPath, &error);
     out << "DLL load: " << (loaded ? "OK" : "FAIL");

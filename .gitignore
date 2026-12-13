@@ -1,0 +1,24 @@
+# 构建产物
+gui/build/
+gui/Makefile
+gui/.qmake.stash
+*.o
+*.obj
+*.a
+moc_*.cpp
+moc_predefs.h
+
+# 调试日志与截图（约定存放于 DebugInfo 目录）
+DebugInfo/
+
+# Qt Creator
+*.pro.user
+*.pro.user.*
+
+# 编辑器 / 操作系统临时文件
+.vscode/
+.idea/
+*.swp
+*~
+Thumbs.db
+desktop.ini

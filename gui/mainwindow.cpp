@@ -8,12 +8,15 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFontDatabase>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -44,6 +47,37 @@ QString hexN(quint32 value, int width)
 {
     return QStringLiteral("0x")
            + QString::number(value, 16).toUpper().rightJustified(width, QLatin1Char('0'));
+}
+
+QByteArray parseHexBytes(const QString &text, bool *ok)
+{
+    QString filtered;
+    for (QChar c : text) {
+        if (c.isSpace() || c == QLatin1Char(':'))
+            continue;
+        filtered.append(c);
+    }
+    if (filtered.isEmpty() || filtered.size() % 2 != 0) {
+        if (ok)
+            *ok = false;
+        return {};
+    }
+
+    QByteArray out;
+    out.reserve(filtered.size() / 2);
+    for (int i = 0; i < filtered.size(); i += 2) {
+        bool byteOk = false;
+        const int value = filtered.mid(i, 2).toInt(&byteOk, 16);
+        if (!byteOk) {
+            if (ok)
+                *ok = false;
+            return {};
+        }
+        out.append(static_cast<char>(value));
+    }
+    if (ok)
+        *ok = true;
+    return out;
 }
 
 QString handleText(SkfHandle handle)
@@ -115,6 +149,7 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(QStringLiteral("SKF 接口测试工具 — WTSKFInterface x64"));
     resize(1200, 800);
     buildUi();
+    m_api.setTraceCallback([this](const QString &line) { logMessage(line); });
     populateFunctionTable();
     reloadDll();
 }
@@ -311,9 +346,11 @@ QWidget *MainWindow::buildApplicationTab()
     auto *appLayout = new QVBoxLayout(appGroup);
     auto *appButtons = new QHBoxLayout;
     m_enumAppsBtn = new QPushButton(QStringLiteral("枚举应用"), appGroup);
+    m_createAppBtn = new QPushButton(QStringLiteral("创建应用…"), appGroup);
     m_openAppBtn = new QPushButton(QStringLiteral("打开所选"), appGroup);
     m_closeAppBtn = new QPushButton(QStringLiteral("关闭当前"), appGroup);
     appButtons->addWidget(m_enumAppsBtn);
+    appButtons->addWidget(m_createAppBtn);
     appButtons->addWidget(m_openAppBtn);
     appButtons->addWidget(m_closeAppBtn);
     appButtons->addStretch();
@@ -370,6 +407,7 @@ QWidget *MainWindow::buildApplicationTab()
     layout->addStretch();
 
     connect(m_enumAppsBtn, &QPushButton::clicked, this, &MainWindow::enumerateApplications);
+    connect(m_createAppBtn, &QPushButton::clicked, this, &MainWindow::createApplication);
     connect(m_openAppBtn, &QPushButton::clicked, this, &MainWindow::openSelectedApplication);
     connect(m_closeAppBtn, &QPushButton::clicked, this, &MainWindow::closeCurrentApplication);
     connect(m_apps, &QListWidget::itemSelectionChanged, this, &MainWindow::updateUiState);
@@ -556,6 +594,8 @@ void MainWindow::updateUiState()
 
     if (m_enumAppsBtn)
         m_enumAppsBtn->setEnabled(connected);
+    if (m_createAppBtn)
+        m_createAppBtn->setEnabled(connected && !appOpen);
     if (m_openAppBtn)
         m_openAppBtn->setEnabled(connected && !appOpen && m_apps
                                  && m_apps->currentItem() != nullptr);
@@ -914,6 +954,136 @@ void MainWindow::enumerateApplications()
     else
         logMessage(QStringLiteral("发现 %1 个应用：%2").arg(names.size()).arg(names.join(QStringLiteral(", "))));
     updateUiState();
+}
+
+void MainWindow::createApplication()
+{
+    if (!ensureConnected())
+        return;
+    if (m_app) {
+        logError(QStringLiteral("请先关闭当前应用，再创建新应用"));
+        return;
+    }
+
+    QDialog dialog(this);
+    dialog.setWindowTitle(QStringLiteral("创建应用"));
+    auto *layout = new QVBoxLayout(&dialog);
+
+    auto *form = new QFormLayout;
+    auto *nameEdit = new QLineEdit(&dialog);
+    nameEdit->setPlaceholderText(QStringLiteral("应用名称，例如 SKF_APP"));
+
+    auto *adminPinEdit = new QLineEdit(&dialog);
+    adminPinEdit->setEchoMode(QLineEdit::Password);
+    adminPinEdit->setMaxLength(32);
+    auto *adminRetrySpin = new QSpinBox(&dialog);
+    adminRetrySpin->setRange(1, 255);
+    adminRetrySpin->setValue(10);
+
+    auto *userPinEdit = new QLineEdit(&dialog);
+    userPinEdit->setEchoMode(QLineEdit::Password);
+    userPinEdit->setMaxLength(32);
+    auto *userRetrySpin = new QSpinBox(&dialog);
+    userRetrySpin->setRange(1, 255);
+    userRetrySpin->setValue(10);
+
+    auto *rightsSpin = new QSpinBox(&dialog);
+    rightsSpin->setRange(0, 0x7FFFFFFF);
+    rightsSpin->setDisplayIntegerBase(16);
+    rightsSpin->setPrefix(QStringLiteral("0x"));
+    rightsSpin->setValue(0);
+
+    auto *devAuthCheck = new QCheckBox(QStringLiteral("创建前执行设备认证"), &dialog);
+    auto *devAuthEdit = new QLineEdit(&dialog);
+    devAuthEdit->setPlaceholderText(
+        QStringLiteral("认证数据（十六进制，由厂商工具生成）"));
+    devAuthEdit->setEnabled(false);
+    connect(devAuthCheck, &QCheckBox::toggled, devAuthEdit, &QWidget::setEnabled);
+
+    form->addRow(QStringLiteral("应用名称："), nameEdit);
+    form->addRow(QStringLiteral("管理员 PIN："), adminPinEdit);
+    form->addRow(QStringLiteral("管理员重试次数："), adminRetrySpin);
+    form->addRow(QStringLiteral("用户 PIN："), userPinEdit);
+    form->addRow(QStringLiteral("用户重试次数："), userRetrySpin);
+    form->addRow(QStringLiteral("文件权限："), rightsSpin);
+    form->addRow(QStringLiteral("设备认证："), devAuthCheck);
+    form->addRow(QStringLiteral("认证数据（Hex）："), devAuthEdit);
+    layout->addLayout(form);
+
+    auto *buttons = new QDialogButtonBox(
+        QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+
+    const QString appName = nameEdit->text().trimmed();
+    const QString adminPin = adminPinEdit->text();
+    const QString userPin = userPinEdit->text();
+    if (appName.isEmpty()) {
+        logError(QStringLiteral("应用名称不能为空"));
+        return;
+    }
+    if (adminPin.isEmpty() || userPin.isEmpty()) {
+        logError(QStringLiteral("管理员 PIN 和用户 PIN 不能为空"));
+        return;
+    }
+
+    QByteArray devAuthData;
+    if (devAuthCheck->isChecked()) {
+        bool hexOk = false;
+        devAuthData = parseHexBytes(devAuthEdit->text(), &hexOk);
+        if (!hexOk || devAuthData.isEmpty()) {
+            logError(QStringLiteral("设备认证数据必须是偶数长度的十六进制"));
+            return;
+        }
+    }
+
+    QString message = QStringLiteral(
+        "确定在设备 %1 上创建应用“%2”吗？\n此操作会修改设备内容。")
+        .arg(m_deviceName, appName);
+    if (!devAuthData.isEmpty())
+        message += QStringLiteral("\n创建前将先执行 SKF_DevAuth 设备认证。");
+
+    const auto answer = QMessageBox::warning(
+        this, QStringLiteral("创建应用"), message,
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    if (answer != QMessageBox::Yes)
+        return;
+
+    if (!devAuthData.isEmpty()) {
+        QString authError;
+        const long authRv = m_api.devAuth(m_dev, devAuthData, &authError);
+        if (authRv != 0) {
+            logError(QStringLiteral("SKF_DevAuth 失败：%1").arg(authError));
+            return;
+        }
+        logMessage(QStringLiteral("设备认证成功"));
+    }
+
+    SkfHandle app = nullptr;
+    QString error;
+    const long rv = m_api.createApplication(
+        m_dev, appName, adminPin, static_cast<quint32>(adminRetrySpin->value()),
+        userPin, static_cast<quint32>(userRetrySpin->value()),
+        static_cast<quint32>(rightsSpin->value()), &app, &error);
+    if (rv != 0) {
+        logError(QStringLiteral("SKF_CreateApplication 失败：%1").arg(error));
+        return;
+    }
+
+    logMessage(QStringLiteral("应用创建成功：%1（句柄 %2）")
+                   .arg(appName, handleText(app)));
+    if (app) {
+        const long closeRv = m_api.closeApplication(app);
+        if (closeRv != 0) {
+            logError(QStringLiteral("关闭新应用句柄失败：%1")
+                         .arg(SkfApi::errorText(closeRv)));
+        }
+    }
+    enumerateApplications();
 }
 
 void MainWindow::openSelectedApplication()

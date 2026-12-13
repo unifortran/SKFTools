@@ -5,6 +5,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -40,10 +42,14 @@ public:
     SkfApi(const SkfApi &) = delete;
     SkfApi &operator=(const SkfApi &) = delete;
 
+    using TraceCallback = std::function<void(const QString &)>;
+
     bool load(const QString &filePath, QString *error = nullptr);
     void unload();
     bool isLoaded() const { return m_loaded; }
     QString loadedPath() const { return m_loadedPath; }
+
+    void setTraceCallback(const TraceCallback &callback) { m_trace = callback; }
 
     bool hasFunction(const char *name);
     QFunctionPointer resolve(const char *name);
@@ -55,7 +61,13 @@ public:
     long getDevInfo(SkfHandle dev, SkfDevInfo &info, QByteArray *raw = nullptr,
                     QString *error = nullptr);
     long setLabel(SkfHandle dev, const QString &label, QString *error = nullptr);
+    long devAuth(SkfHandle dev, const QByteArray &authData, QString *error = nullptr);
 
+    long createApplication(SkfHandle dev, const QString &appName,
+                           const QString &adminPin, quint32 adminPinRetryCount,
+                           const QString &userPin, quint32 userPinRetryCount,
+                           quint32 createFileRights, SkfHandle *app,
+                           QString *error = nullptr);
     long enumApplication(SkfHandle dev, QStringList &names, QString *error = nullptr);
     long openApplication(SkfHandle dev, const QString &name, SkfHandle *app,
                          QString *error = nullptr);
@@ -77,8 +89,10 @@ public:
 private:
     long fail(long rv, const char *what, QString *error) const;
     bool missing(const char *name, QString *error) const;
+    void trace(const QString &message) const;
 
     QLibrary m_lib;
     QString m_loadedPath;
     bool m_loaded = false;
+    TraceCallback m_trace;
 };
