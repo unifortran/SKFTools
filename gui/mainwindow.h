@@ -36,6 +36,7 @@ private slots:
     void applyLabel();
     void enumerateApplications();
     void createApplication();
+    void performDevAuth();
     void openSelectedApplication();
     void closeCurrentApplication();
     void verifyPin();
@@ -78,6 +79,7 @@ private:
     QLabel *m_appState = nullptr;
     QLabel *m_containerState = nullptr;
     QLabel *m_pinResult = nullptr;
+    QLabel *m_devAuthResult = nullptr;
     QLabel *m_funcCount = nullptr;
     QLabel *m_status = nullptr;
 
@@ -92,6 +94,7 @@ private:
     QPushButton *m_setLabelBtn = nullptr;
     QPushButton *m_enumAppsBtn = nullptr;
     QPushButton *m_createAppBtn = nullptr;
+    QPushButton *m_devAuthBtn = nullptr;
     QPushButton *m_openAppBtn = nullptr;
     QPushButton *m_closeAppBtn = nullptr;
     QPushButton *m_verifyPinBtn = nullptr;
@@ -104,6 +107,7 @@ private:
     QTableWidget *m_funcTable = nullptr;
 
     QLineEdit *m_labelEdit = nullptr;
+    QLineEdit *m_devAuthEdit = nullptr;
     QLineEdit *m_pinEdit = nullptr;
     QLineEdit *m_funcFilter = nullptr;
     QComboBox *m_pinType = nullptr;

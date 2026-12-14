@@ -806,7 +806,7 @@ QString SkfApi::errorText(long rv)
         return hex(rv)
                + QStringLiteral(" 厂商错误码（常见于缺少 UKeySC.dll，或未检测到设备）");
     if (const char *name = standardErrorName(code))
-        return hex(rv) + QLatin1Char(' ') + QString::fromLatin1(name);
+        return hex(rv) + QLatin1Char(' ') + QString::fromUtf8(name);
     return hex(rv) + QStringLiteral(" 未知错误码");
 }
 

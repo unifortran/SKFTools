@@ -343,6 +343,19 @@ QWidget *MainWindow::buildApplicationTab()
     auto *w = new QWidget(this);
     auto *layout = new QVBoxLayout(w);
 
+    auto *devAuthGroup = new QGroupBox(QStringLiteral("设备认证（SKF_DevAuth）"), w);
+    auto *devAuthLayout = new QHBoxLayout(devAuthGroup);
+    m_devAuthEdit = new QLineEdit(devAuthGroup);
+    m_devAuthEdit->setPlaceholderText(
+        QStringLiteral("认证数据（十六进制，由厂商工具生成）"));
+    m_devAuthBtn = new QPushButton(QStringLiteral("执行设备认证"), devAuthGroup);
+    m_devAuthResult = new QLabel(QStringLiteral("—"), devAuthGroup);
+    devAuthLayout->addWidget(new QLabel(QStringLiteral("认证数据（Hex）："), devAuthGroup));
+    devAuthLayout->addWidget(m_devAuthEdit, 1);
+    devAuthLayout->addWidget(m_devAuthBtn);
+    devAuthLayout->addWidget(m_devAuthResult, 1);
+    layout->addWidget(devAuthGroup);
+
     auto *appGroup = new QGroupBox(QStringLiteral("应用"), w);
     auto *appLayout = new QVBoxLayout(appGroup);
     auto *appButtons = new QHBoxLayout;
@@ -409,6 +422,7 @@ QWidget *MainWindow::buildApplicationTab()
 
     connect(m_enumAppsBtn, &QPushButton::clicked, this, &MainWindow::enumerateApplications);
     connect(m_createAppBtn, &QPushButton::clicked, this, &MainWindow::createApplication);
+    connect(m_devAuthBtn, &QPushButton::clicked, this, &MainWindow::performDevAuth);
     connect(m_openAppBtn, &QPushButton::clicked, this, &MainWindow::openSelectedApplication);
     connect(m_closeAppBtn, &QPushButton::clicked, this, &MainWindow::closeCurrentApplication);
     connect(m_apps, &QListWidget::itemSelectionChanged, this, &MainWindow::updateUiState);
@@ -595,6 +609,8 @@ void MainWindow::updateUiState()
 
     if (m_enumAppsBtn)
         m_enumAppsBtn->setEnabled(connected);
+    if (m_devAuthBtn)
+        m_devAuthBtn->setEnabled(connected);
     if (m_createAppBtn)
         m_createAppBtn->setEnabled(connected && !appOpen);
     if (m_openAppBtn)
@@ -702,6 +718,8 @@ void MainWindow::cleanupHandles()
         m_containers->clear();
     if (m_pinResult)
         m_pinResult->setText(QStringLiteral("—"));
+    if (m_devAuthResult)
+        m_devAuthResult->setText(QStringLiteral("—"));
 
     updateUiState();
 }
@@ -1085,6 +1103,30 @@ void MainWindow::createApplication()
         }
     }
     enumerateApplications();
+}
+
+void MainWindow::performDevAuth()
+{
+    if (!ensureConnected())
+        return;
+
+    bool hexOk = false;
+    const QByteArray authData = parseHexBytes(m_devAuthEdit->text(), &hexOk);
+    if (!hexOk || authData.isEmpty()) {
+        m_devAuthResult->setText(QStringLiteral("失败：认证数据无效"));
+        logError(QStringLiteral("设备认证数据必须是偶数长度的十六进制"));
+        return;
+    }
+
+    QString error;
+    const long rv = m_api.devAuth(m_dev, authData, &error);
+    if (rv != 0) {
+        m_devAuthResult->setText(QStringLiteral("失败"));
+        logError(QStringLiteral("SKF_DevAuth 失败：%1").arg(error));
+        return;
+    }
+    m_devAuthResult->setText(QStringLiteral("认证成功"));
+    logMessage(QStringLiteral("设备认证成功（%1 字节）").arg(authData.size()));
 }
 
 void MainWindow::openSelectedApplication()
