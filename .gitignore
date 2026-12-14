@@ -2,6 +2,7 @@
 gui/build/
 gui/Makefile
 gui/.qmake.stash
+release/
 *.o
 *.obj
 *.a
