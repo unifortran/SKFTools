@@ -278,6 +278,7 @@
 3. **数据宽度**：`LONG`/`ULONG`/`BOOL` 为 4 字节，指针和句柄为 8 字节。
 4. **结构体必须按 x64 布局定义**，不能复用 32 位头文件中的二进制布局。
 5. **Qt 程序**需使用 64 位 Kit，可通过 `QLibrary` 或 `LoadLibrary` 加载。
+6. **`DEVINFO` 实测布局（`SKF_GetDevInfo`）**：字符串字段相对 GM/T 0016 常见布局整体前移 2 字节——`Version` 占 2 字节（偏移 0），`Manufacturer@2`、`Issuer@66`、`Label@130`、`SerialNumber@162`；偏移 194..195 实测为 `0x0001`（对齐/保留），`HWVersion` 等 ULONG 字段仍从偏移 196 起按 4 字节对齐。
 
 ---
 

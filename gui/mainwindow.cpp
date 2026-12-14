@@ -319,8 +319,9 @@ QWidget *MainWindow::buildDeviceInfoTab()
     layout->addWidget(m_devInfoTable, 1);
 
     auto *rawLabel = new QLabel(
-        QStringLiteral("原始数据（前 256 字节）。字段按 GM/T 0016 DEVINFO 布局解析；"
-                       "若厂商结构不同，请以原始数据为准。"),
+        QStringLiteral("原始数据（前 256 字节）。字段按本机厂商 DLL 实测 DEVINFO 布局解析"
+                       "（Version 占 2 字节、字符串自偏移 2 起、ULONG 自 196 起）；"
+                       "若固件版本不同请以原始数据为准。"),
         w);
     rawLabel->setWordWrap(true);
     layout->addWidget(rawLabel);

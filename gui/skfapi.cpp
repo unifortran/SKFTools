@@ -261,13 +261,18 @@ using PFN_SKF_OpenContainer = LONG(WINAPI *)(HANDLE, LPSTR, HANDLE *);
 using PFN_SKF_CloseContainer = LONG(WINAPI *)(HANDLE);
 using PFN_SKF_GetContainerType = LONG(WINAPI *)(HANDLE, ULONG *);
 
+// 实测 WTSKFInterface_x64.dll 的 DEVINFO 布局与 GM/T 0016 的 4 字节 Version 不同：
+// Version 只占 2 字节（偏移 0），随后字符串字段整体前移 2 字节
+// （Manufacturer@2、Issuer@66、Label@130、SerialNumber@162），
+// 194..195 为对齐/保留字节（实测 0x0001），ULONG 字段仍从 196 开始、按 4 字节对齐。
 struct RawDevInfo
 {
-    ULONG version;
+    USHORT version;
     char manufacturer[64];
     char issuer[64];
     char label[32];
     char serialNumber[32];
+    USHORT reservedGap;
     ULONG hwVersion;
     ULONG fwVersion;
     ULONG algoCapability;
@@ -446,17 +451,23 @@ long SkfApi::getDevInfo(SkfHandle dev, SkfDevInfo &info, QByteArray *raw, QStrin
     }
 
     const char *p = buffer.constData();
+    auto readU16 = [p](int offset) -> quint32 {
+        quint16 value = 0;
+        std::memcpy(&value, p + offset, sizeof(value));
+        return value;
+    };
     auto readU32 = [p](int offset) -> quint32 {
         quint32 value = 0;
         std::memcpy(&value, p + offset, sizeof(value));
         return value;
     };
 
-    info.version = readU32(0);
-    info.manufacturer = fixedString(p + 4, 64);
-    info.issuer = fixedString(p + 68, 64);
-    info.label = fixedString(p + 132, 32);
-    info.serialNumber = fixedString(p + 164, 32);
+    // 使用厂商实际布局（见 RawDevInfo 注释），与 GM/T 0016 标准偏移相差 2 字节。
+    info.version = readU16(0);
+    info.manufacturer = fixedString(p + 2, 64);
+    info.issuer = fixedString(p + 66, 64);
+    info.label = fixedString(p + 130, 32);
+    info.serialNumber = fixedString(p + 162, 32);
     info.hwVersion = readU32(196);
     info.fwVersion = readU32(200);
     info.algoCapability = readU32(204);
