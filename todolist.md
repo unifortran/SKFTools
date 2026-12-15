@@ -125,3 +125,68 @@ all ordinals covered 1..97
 - `SKF_VerifyPIN` 需要正确的 PIN；错误 PIN 会消耗设备重试次数，测试前请确认。
 - `SKF_SetLabel` 会写入设备标签，测试前请确认。
 - 其余 78 个接口尚未封装到 GUI，需要后续增加调用入口和参数面板。
+
+## 当前进展（2026-12-15）
+
+- 已修正 `SKF_GetDevInfo` 的 DEVINFO 解析：按厂家头文件 `SKFDemo/SKFInterface.h` 的 packed 布局（总长 294 字节）解析全部字段，原始数据完整显示 294 字节；已通过 `--self-test` 与 GUI 截图验证（日志/截图见 `DebugInfo/phase1-self-test.log`、`DebugInfo/phase1-gui.png`）。
+- 本阶段修改尚未提交 git。
+
+## 下一步计划
+
+### 阶段 2：已封装接口的健壮性修补与上机测试（优先）
+
+1. 健壮性修补
+   - [ ] `createApplication()`：确认 `dwCreateFileRights` 默认值是否改为 `SECURE_ANYONE_ACCOUNT`（0xFF，与 SKFDemo 一致）。
+   - [ ] `closeCurrentApplication()`：`SKF_CloseApplication` 失败时保留 `m_app`，避免句柄泄漏/状态失同步。
+   - [ ] `refreshDevices()`：枚举失败时清空旧设备列表或给出提示，避免设备移除后仍可点击“连接”。
+   - [ ] `applyLabel()`：校验标签本地编码后字节数不超过 32，给出明确提示。
+   - [ ] `parseHexBytes()`：兼容 `0x` 前缀输入。
+   - [ ] `SkfApi` 处理缺失导出函数的返回错误，避免界面显示 `0xFFFFFFFF 未知错误码`。
+2. DevAuth 便捷流程（待确认）
+   - [ ] 评估增加“自动生成认证数据”：`SKF_GenRandom(8)` → `SKF_SetSymmKey(SMS4_ECB, "1234567812345678")` → `SKF_EncryptInit` → `SKF_Encrypt(16 字节)` → `SKF_DevAuth`。
+   - [ ] 如允许，按厂家头文件定义 packed 的 `BLOCKCIPHERPARAM`（44 字节）并封装相关接口。
+3. 已封装但未测试的 10 个接口上机验证
+   - [ ] `SKF_DevAuth`
+   - [ ] `SKF_CreateApplication`（会修改设备，测试前确认）
+   - [ ] `SKF_OpenApplication` / `SKF_CloseApplication`
+   - [ ] `SKF_VerifyPIN`（确认正确 PIN，避免消耗重试次数）
+   - [ ] `SKF_EnumContainer` / `SKF_OpenContainer` / `SKF_CloseContainer` / `SKF_GetContainerType`
+   - [ ] `SKF_SetLabel`（会改写标签，最后测试）
+4. 更新本文件测试状态与接口文档。
+
+### 阶段 3：封装剩余 78 个接口
+
+先做公共 UI/封装基础：
+- 通用 Hex/文本输入输出控件、结果复制、写操作确认框。
+- 统一 `SKF_CloseHandle` 管理密钥/摘要/MAC 临时句柄。
+- 确认 x64 下按值传递的 packed 结构（`BLOCKCIPHERPARAM` 44 字节等）的 ABI 调用方式。
+- 所有新接口接入 `SkfApi` 日志追踪。
+
+建议实现顺序（按分类）：
+1. 句柄管理（1）：`SKF_CloseHandle`
+2. 应用/容器剩余（3）：`SKF_DeleteApplication`、`SKF_CreateContainer`、`SKF_DeleteContainer`
+3. 文件管理（6）：`SKF_CreateFile`、`SKF_DeleteFile`、`SKF_EnumFiles`、`SKF_GetFileInfo`、`SKF_ReadFile`、`SKF_WriteFile`
+4. 对称运算（8）：`SKF_SetSymmKey`、`SKF_ImportSessionKey`、`SKF_EncryptInit`/`Update`/`Final`/`Encrypt`、`SKF_DecryptInit`/`Update`/`Final`/`Decrypt`（注意 `EncryptInit`/`DecryptInit` 的 `BLOCKCIPHERPARAM` 按值传参）
+5. 摘要与 MAC（8）：`SKF_DigestInit`/`Update`/`Final`/`Digest`、`SKF_MacInit`/`Update`/`Final`/`Mac`
+6. PIN 与安全状态剩余（6）：`SKF_ChangePIN`、`SKF_GetPINInfo`、`SKF_UnblockPIN`、`SKF_ClearSecureState`、`SKF_GetSecureState`、`SKF_RemoteUnblockPIN`
+7. 设备管理剩余（6）：`SKF_LockDev`、`SKF_UnlockDev`、`SKF_Transmit`、`SKF_ChangeDevAuthKey`、`SKF_WaitForDevEvent`、`SKF_CancelWaitForDevEvent`（`WaitForDevEvent` 为阻塞接口，需放到工作线程/可取消）
+8. 密钥与证书管理剩余（17）：密钥生成/导入/导出、证书导入导出、会话密钥、CSR、信封交换等
+9. RSA 运算（9）与 ECC 运算（14）：签名/验签/加解密/密钥协商/ExWT/私钥解密等
+
+每组接口完成后：
+- [ ] `gui/skfapi.h/.cpp` 封装与日志
+- [ ] `gui/mainwindow.*` 参数面板与结果输出
+- [ ] 只读接口可加入 `--self-test`（避免副作用）
+- [ ] 更新本文件与 `doc/WTSKFInterface接口文档.md`
+
+### 阶段 4：发布回归
+
+- [ ] 有设备时执行 `./build.sh`（无设备时使用 `SKFTOOLS_REQUIRE_DEVICE=0`）
+- [ ] 检查 `release/` 自检、GUI 冒烟，日志/截图归档到 `DebugInfo/`
+- [ ] 更新 `README.md`、`TodoList.md`，确认后再提交 git
+
+### 待确认事项
+
+- `CreateFileRights` 默认值是否改为 0xFF（与 SKFDemo 一致）？
+- 是否允许 GUI 自动生成 DevAuth 认证数据（使用 Demo 中的测试密钥流程），还是保持手动输入 Hex？
+- 阶段 3 接口优先级是否按上述顺序推进？

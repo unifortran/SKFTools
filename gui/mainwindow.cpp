@@ -127,6 +127,28 @@ QString hexDump(const QByteArray &data, int maxBytes = 256)
     return out;
 }
 
+QString bytesHex(const QByteArray &data, int maxBytes = 16)
+{
+    const QByteArray shown = data.left(maxBytes);
+    QString out;
+    for (int i = 0; i < shown.size(); ++i) {
+        if (i > 0)
+            out += QLatin1Char(' ');
+        out += QString::number(static_cast<quint8>(shown.at(i)), 16)
+                   .toUpper()
+                   .rightJustified(2, QLatin1Char('0'));
+    }
+    if (data.size() > maxBytes)
+        out += QStringLiteral(" ... (%1 字节)").arg(data.size());
+    return out;
+}
+
+QString versionText(const SkfVersion &version)
+{
+    return QStringLiteral("%1.%2")
+        .arg(QString::number(version.major), QString::number(version.minor));
+}
+
 QString devStateText(quint32 state)
 {
     switch (state) {
@@ -303,9 +325,11 @@ QWidget *MainWindow::buildDeviceInfoTab()
         QStringLiteral("Version"),       QStringLiteral("Manufacturer"),
         QStringLiteral("Issuer"),        QStringLiteral("Label"),
         QStringLiteral("SerialNumber"),  QStringLiteral("HWVersion"),
-        QStringLiteral("FWVersion"),     QStringLiteral("AlgoCapability"),
-        QStringLiteral("SymAlgoCapability"), QStringLiteral("AsymAlgoCapability"),
-        QStringLiteral("ExtCapability"), QStringLiteral("Reserved"),
+        QStringLiteral("FirmwareVersion"), QStringLiteral("AlgSymCap"),
+        QStringLiteral("AlgAsymCap"),    QStringLiteral("AlgHashCap"),
+        QStringLiteral("DevAuthAlgId"),  QStringLiteral("TotalSpace"),
+        QStringLiteral("FreeSpace"),     QStringLiteral("MaxECCBufferSize"),
+        QStringLiteral("MaxBufferSize"), QStringLiteral("Reserved"),
     };
     m_devInfoTable->setRowCount(fields.size());
     for (int i = 0; i < fields.size(); ++i) {
@@ -319,8 +343,10 @@ QWidget *MainWindow::buildDeviceInfoTab()
     layout->addWidget(m_devInfoTable, 1);
 
     auto *rawLabel = new QLabel(
-        QStringLiteral("原始数据（前 256 字节）。字段按本机厂商 DLL 实测 DEVINFO 布局解析"
-                       "（Version 占 2 字节、字符串自偏移 2 起、ULONG 自 196 起）；"
+        QStringLiteral("原始数据（294 字节）。字段按厂家头文件 DEVINFO packed 布局解析"
+                       "（Version 2 字节、字符串自偏移 2 起、"
+                       "HWVersion/FirmwareVersion 各 2 字节位于 194/196、"
+                       "ULONG 自 198 起、Reserved 64 字节位于 230）；"
                        "若固件版本不同请以原始数据为准。"),
         w);
     rawLabel->setWordWrap(true);
@@ -906,18 +932,22 @@ void MainWindow::readDeviceInfo()
     auto setValue = [this](int row, const QString &value) {
         m_devInfoTable->item(row, 1)->setText(value.isEmpty() ? QStringLiteral("(空)") : value);
     };
-    setValue(0, QStringLiteral("%1 (%2)").arg(hex32(info.version)).arg(info.version));
+    setValue(0, versionText(info.version));
     setValue(1, info.manufacturer);
     setValue(2, info.issuer);
     setValue(3, info.label);
     setValue(4, info.serialNumber);
-    setValue(5, hex32(info.hwVersion));
-    setValue(6, hex32(info.fwVersion));
-    setValue(7, hex32(info.algoCapability));
-    setValue(8, hex32(info.symAlgoCapability));
-    setValue(9, hex32(info.asymAlgoCapability));
-    setValue(10, hex32(info.extCapability));
-    setValue(11, hex32(info.reserved));
+    setValue(5, versionText(info.hwVersion));
+    setValue(6, versionText(info.fwVersion));
+    setValue(7, hex32(info.algSymCap));
+    setValue(8, hex32(info.algAsymCap));
+    setValue(9, hex32(info.algHashCap));
+    setValue(10, hex32(info.devAuthAlgId));
+    setValue(11, hex32(info.totalSpace));
+    setValue(12, hex32(info.freeSpace));
+    setValue(13, hex32(info.maxEccBufferSize));
+    setValue(14, hex32(info.maxBufferSize));
+    setValue(15, bytesHex(info.reserved));
 
     if (!info.label.isEmpty())
         m_labelEdit->setText(info.label);

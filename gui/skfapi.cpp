@@ -1,5 +1,6 @@
 #include "skfapi.h"
 
+#include <cstddef>
 #include <cstring>
 
 namespace {
@@ -92,6 +93,12 @@ QString hex32(quint32 value)
 {
     return QStringLiteral("0x")
            + QString::number(value, 16).toUpper().rightJustified(8, QLatin1Char('0'));
+}
+
+QString versionText(const SkfVersion &version)
+{
+    return QStringLiteral("%1.%2")
+        .arg(QString::number(version.major), QString::number(version.minor));
 }
 
 const char *standardErrorName(quint32 code)
@@ -261,27 +268,57 @@ using PFN_SKF_OpenContainer = LONG(WINAPI *)(HANDLE, LPSTR, HANDLE *);
 using PFN_SKF_CloseContainer = LONG(WINAPI *)(HANDLE);
 using PFN_SKF_GetContainerType = LONG(WINAPI *)(HANDLE, ULONG *);
 
-// 实测 WTSKFInterface_x64.dll 的 DEVINFO 布局与 GM/T 0016 的 4 字节 Version 不同：
-// Version 只占 2 字节（偏移 0），随后字符串字段整体前移 2 字节
-// （Manufacturer@2、Issuer@66、Label@130、SerialNumber@162），
-// 194..195 为对齐/保留字节（实测 0x0001），ULONG 字段仍从 196 开始、按 4 字节对齐。
+// 厂家头文件 SKFDemo/SKFInterface.h 在 #pragma pack(push, 1) 下定义 DEVINFO：
+//   VERSION Version（major/minor，2 字节）@0
+//   Manufacturer[64]@2、Issuer[64]@66、Label[32]@130、SerialNumber[32]@162
+//   VERSION HWVersion@194（2 字节）、VERSION FirmwareVersion@196（2 字节）
+//   8 个 ULONG @198..229：AlgSymCap、AlgAsymCap、AlgHashCap、DevAuthAlgId、
+//                         TotalSpace、FreeSpace、MaxECCBufferSize、MaxBufferSize
+//   Reserved[64]@230
+// 总长度 294 字节。
+#pragma pack(push, 1)
 struct RawDevInfo
 {
-    USHORT version;
+    struct Version
+    {
+        BYTE major;
+        BYTE minor;
+    };
+    Version version;
     char manufacturer[64];
     char issuer[64];
     char label[32];
     char serialNumber[32];
-    USHORT reservedGap;
-    ULONG hwVersion;
-    ULONG fwVersion;
-    ULONG algoCapability;
-    ULONG symAlgoCapability;
-    ULONG asymAlgoCapability;
-    ULONG extCapability;
-    ULONG reserved;
+    Version hwVersion;
+    Version fwVersion;
+    ULONG algSymCap;
+    ULONG algAsymCap;
+    ULONG algHashCap;
+    ULONG devAuthAlgId;
+    ULONG totalSpace;
+    ULONG freeSpace;
+    ULONG maxEccBufferSize;
+    ULONG maxBufferSize;
+    BYTE reserved[64];
 };
-static_assert(sizeof(RawDevInfo) == 224, "unexpected DEVINFO layout");
+#pragma pack(pop)
+constexpr int kDevInfoSize = sizeof(RawDevInfo);
+static_assert(kDevInfoSize == 294, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, manufacturer) == 2, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, issuer) == 66, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, label) == 130, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, serialNumber) == 162, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, hwVersion) == 194, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, fwVersion) == 196, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, algSymCap) == 198, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, algAsymCap) == 202, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, algHashCap) == 206, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, devAuthAlgId) == 210, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, totalSpace) == 214, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, freeSpace) == 218, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, maxEccBufferSize) == 222, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, maxBufferSize) == 226, "unexpected DEVINFO layout");
+static_assert(offsetof(RawDevInfo, reserved) == 230, "unexpected DEVINFO layout");
 
 } // namespace
 
@@ -439,7 +476,7 @@ long SkfApi::getDevInfo(SkfHandle dev, SkfDevInfo &info, QByteArray *raw, QStrin
         return -1;
     }
 
-    // 使用大于 DEVINFO（224 字节）的缓冲区，避免厂商结构体偏大时越界。
+    // 使用大于 DEVINFO（294 字节）的缓冲区，避免厂商结构体偏大时越界。
     QByteArray buffer(1024, '\0');
     trace(QStringLiteral("[SKF] SKF_GetDevInfo(hDev=%1, pDevInfo=%2)")
               .arg(handleText(dev), ptrText(buffer.constData())));
@@ -451,50 +488,61 @@ long SkfApi::getDevInfo(SkfHandle dev, SkfDevInfo &info, QByteArray *raw, QStrin
     }
 
     const char *p = buffer.constData();
-    auto readU16 = [p](int offset) -> quint32 {
-        quint16 value = 0;
-        std::memcpy(&value, p + offset, sizeof(value));
-        return value;
+    auto readU8 = [p](int offset) -> quint8 {
+        return static_cast<quint8>(p[offset]);
     };
     auto readU32 = [p](int offset) -> quint32 {
         quint32 value = 0;
         std::memcpy(&value, p + offset, sizeof(value));
         return value;
     };
+    auto readVersion = [&readU8](int offset) {
+        SkfVersion version;
+        version.major = readU8(offset);
+        version.minor = readU8(offset + 1);
+        return version;
+    };
 
-    // 使用厂商实际布局（见 RawDevInfo 注释），与 GM/T 0016 标准偏移相差 2 字节。
-    info.version = readU16(0);
+    // 按厂家头文件的 packed DEVINFO 布局解析（见 RawDevInfo 注释）。
+    info.version = readVersion(0);
     info.manufacturer = fixedString(p + 2, 64);
     info.issuer = fixedString(p + 66, 64);
     info.label = fixedString(p + 130, 32);
     info.serialNumber = fixedString(p + 162, 32);
-    info.hwVersion = readU32(196);
-    info.fwVersion = readU32(200);
-    info.algoCapability = readU32(204);
-    info.symAlgoCapability = readU32(208);
-    info.asymAlgoCapability = readU32(212);
-    info.extCapability = readU32(216);
-    info.reserved = readU32(220);
+    info.hwVersion = readVersion(194);
+    info.fwVersion = readVersion(196);
+    info.algSymCap = readU32(198);
+    info.algAsymCap = readU32(202);
+    info.algHashCap = readU32(206);
+    info.devAuthAlgId = readU32(210);
+    info.totalSpace = readU32(214);
+    info.freeSpace = readU32(218);
+    info.maxEccBufferSize = readU32(222);
+    info.maxBufferSize = readU32(226);
+    info.reserved = buffer.mid(230, 64);
 
     QString line = QStringLiteral(
-        "[SKF] SKF_GetDevInfo -> %1, hDev=%2, pDevInfo=%3, "
-        "Version=%4, Manufacturer=%5")
+        "[SKF] SKF_GetDevInfo -> %1, hDev=%2, pDevInfo=%3, Version=%4, Manufacturer=%5")
         .arg(errorText(rv), handleText(dev), ptrText(buffer.constData()),
-             hex32(info.version), info.manufacturer);
+             versionText(info.version), info.manufacturer);
     line += QStringLiteral(
-        ", Issuer=%1, Label=%2, SerialNumber=%3, HWVersion=%4, FWVersion=%5")
+        ", Issuer=%1, Label=%2, SerialNumber=%3, HWVersion=%4, FirmwareVersion=%5")
         .arg(info.issuer, info.label, info.serialNumber,
-             hex32(info.hwVersion), hex32(info.fwVersion));
+             versionText(info.hwVersion), versionText(info.fwVersion));
     line += QStringLiteral(
-        ", AlgoCapability=%1, SymAlgoCapability=%2, AsymAlgoCapability=%3, "
-        "ExtCapability=%4, Reserved=%5")
-        .arg(hex32(info.algoCapability), hex32(info.symAlgoCapability),
-             hex32(info.asymAlgoCapability), hex32(info.extCapability),
-             hex32(info.reserved));
+        ", AlgSymCap=%1, AlgAsymCap=%2, AlgHashCap=%3, DevAuthAlgId=%4")
+        .arg(hex32(info.algSymCap), hex32(info.algAsymCap),
+             hex32(info.algHashCap), hex32(info.devAuthAlgId));
+    line += QStringLiteral(
+        ", TotalSpace=%1, FreeSpace=%2, MaxECCBufferSize=%3, MaxBufferSize=%4, "
+        "Reserved=%5")
+        .arg(hex32(info.totalSpace), hex32(info.freeSpace),
+             hex32(info.maxEccBufferSize), hex32(info.maxBufferSize),
+             bytesText(info.reserved));
     trace(line);
 
     if (raw)
-        *raw = buffer.left(256);
+        *raw = buffer.left(kDevInfoSize);
     return kSarOk;
 }
 

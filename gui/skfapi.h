@@ -17,20 +17,30 @@
 
 using SkfHandle = HANDLE;
 
+struct SkfVersion
+{
+    quint8 major = 0;
+    quint8 minor = 0;
+};
+
 struct SkfDevInfo
 {
-    quint32 version = 0;
+    SkfVersion version;
     QString manufacturer;
     QString issuer;
     QString label;
     QString serialNumber;
-    quint32 hwVersion = 0;
-    quint32 fwVersion = 0;
-    quint32 algoCapability = 0;
-    quint32 symAlgoCapability = 0;
-    quint32 asymAlgoCapability = 0;
-    quint32 extCapability = 0;
-    quint32 reserved = 0;
+    SkfVersion hwVersion;
+    SkfVersion fwVersion;
+    quint32 algSymCap = 0;
+    quint32 algAsymCap = 0;
+    quint32 algHashCap = 0;
+    quint32 devAuthAlgId = 0;
+    quint32 totalSpace = 0;
+    quint32 freeSpace = 0;
+    quint32 maxEccBufferSize = 0;
+    quint32 maxBufferSize = 0;
+    QByteArray reserved;
 };
 
 class SkfApi

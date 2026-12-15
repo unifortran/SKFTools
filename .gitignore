@@ -17,6 +17,9 @@ DebugInfo/
 *.pro.user
 *.pro.user.*
 
+# Claude Code 本地设置
+.claude/settings.local.json
+
 # 编辑器 / 操作系统临时文件
 .vscode/
 .idea/
