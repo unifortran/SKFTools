@@ -847,6 +847,8 @@ long SkfApi::getContainerType(SkfHandle container, quint32 *type, QString *error
 
 QString SkfApi::errorText(long rv)
 {
+    if (rv == -1)
+        return hex(rv) + QStringLiteral(" 未找到导出函数");
     const quint32 code = static_cast<quint32>(rv);
     if (code == 0)
         return hex(rv) + QStringLiteral(" SAR_OK（成功）");

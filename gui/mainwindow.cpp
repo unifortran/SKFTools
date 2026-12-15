@@ -52,9 +52,16 @@ QString hexN(quint32 value, int width)
 QByteArray parseHexBytes(const QString &text, bool *ok)
 {
     QString filtered;
-    for (QChar c : text) {
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar c = text.at(i);
         if (c.isSpace() || c == QLatin1Char(':'))
             continue;
+        if (c == QLatin1Char('0') && i + 1 < text.size()
+            && (text.at(i + 1) == QLatin1Char('x')
+                || text.at(i + 1) == QLatin1Char('X'))) {
+            ++i;
+            continue;
+        }
         filtered.append(c);
     }
     if (filtered.isEmpty() || filtered.size() % 2 != 0) {
@@ -834,6 +841,8 @@ void MainWindow::refreshDevices()
             logError(QStringLiteral(
                 "提示：请确认 UKeySC.dll 与 WTSKFInterface_x64.dll 在同一目录，且 UKey 已插入。"));
         }
+        m_devices->clear();
+        updateUiState();
         return;
     }
 
@@ -967,6 +976,12 @@ void MainWindow::applyLabel()
         logError(QStringLiteral("标签不能为空"));
         return;
     }
+    const QByteArray labelBytes = label.toLocal8Bit();
+    if (labelBytes.size() >= 32) {
+        logError(QStringLiteral("标签过长：%1 字节，最多 31 字节（Label 为 32 字节并需保留结尾 '\\0'）")
+                     .arg(labelBytes.size()));
+        return;
+    }
     const auto answer = QMessageBox::question(
         this, QStringLiteral("写入设备标签"),
         QStringLiteral("确定把标签“%1”写入设备 %2 吗？").arg(label, m_deviceName));
@@ -1040,7 +1055,7 @@ void MainWindow::createApplication()
     rightsSpin->setRange(0, 0x7FFFFFFF);
     rightsSpin->setDisplayIntegerBase(16);
     rightsSpin->setPrefix(QStringLiteral("0x"));
-    rightsSpin->setValue(0);
+    rightsSpin->setValue(0x000000FF);
 
     auto *devAuthCheck = new QCheckBox(QStringLiteral("创建前执行设备认证"), &dialog);
     auto *devAuthEdit = new QLineEdit(&dialog);
@@ -1194,15 +1209,37 @@ void MainWindow::closeCurrentApplication()
     if (!m_app)
         return;
 
-    if (m_api.isLoaded()) {
-        if (m_container) {
-            m_api.closeContainer(m_container);
-            m_container = nullptr;
-        }
-        const long rv = m_api.closeApplication(m_app);
-        if (rv != 0)
-            logError(QStringLiteral("SKF_CloseApplication 返回 %1").arg(SkfApi::errorText(rv)));
+    if (!m_api.isLoaded()) {
+        m_app = nullptr;
+        m_container = nullptr;
+        m_containers->clear();
+        m_appState->setText(QStringLiteral("未打开应用"));
+        m_containerState->setText(QStringLiteral("未打开容器"));
+        m_pinResult->setText(QStringLiteral("—"));
+        updateUiState();
+        return;
     }
+
+    if (m_container) {
+        const long containerRv = m_api.closeContainer(m_container);
+        if (containerRv != 0) {
+            logError(QStringLiteral("SKF_CloseContainer 返回 %1，保留当前容器与应用状态")
+                         .arg(SkfApi::errorText(containerRv)));
+            updateUiState();
+            return;
+        }
+        m_container = nullptr;
+        m_containerState->setText(QStringLiteral("未打开容器"));
+    }
+
+    const long rv = m_api.closeApplication(m_app);
+    if (rv != 0) {
+        logError(QStringLiteral("SKF_CloseApplication 返回 %1，保留当前应用状态")
+                     .arg(SkfApi::errorText(rv)));
+        updateUiState();
+        return;
+    }
+
     m_app = nullptr;
     m_containers->clear();
     m_appState->setText(QStringLiteral("未打开应用"));

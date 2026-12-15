@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git *)",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(file *)",
+      "Bash(sed *)",
+      "Bash(stat *)",
+      "Bash(find *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(wc *)",
+      "Bash(xxd *)",
+      "Bash(pwd)",
+      "Bash(grep *)",
+      "Bash(diff *)",
+      "Bash(du *)",
+      "Bash(qmake *)",
+      "Bash(mingw32-make *)",
+      "Bash(make *)",
+      "Bash(./build.sh *)",
+      "Bash(./SKFTools.exe *)",
+      "Bash(tasklist)",
+      "Bash(tasklist *)",
+      "Bash(taskkill //IM SKFTools.exe //F)",
+      "Bash(taskkill //F //IM SKFTools.exe)",
+      "Bash(taskkill //IM SKFTools.exe)",
+      "Bash(cd *)",
+      "Bash(export PATH=*)",
+      "Bash(sleep *)",
+      "Bash(mkdir *)",
+      "Bash(mktemp *)",
+      "Bash(cp *)",
+      "Bash(mv *)",
+      "Bash(rm -f self-test.log)",
+      "Bash(rm -f gui-screenshot.png)",
+      "Bash(rm -rf /tmp/tmp.*)",
+      "Bash(powershell -NoProfile -Command \"Start-Process -FilePath '.\\SKFTools.exe'\")"
+    ]
+  }
+}

@@ -136,12 +136,12 @@ all ordinals covered 1..97
 ### 阶段 2：已封装接口的健壮性修补与上机测试（优先）
 
 1. 健壮性修补
-   - [ ] `createApplication()`：确认 `dwCreateFileRights` 默认值是否改为 `SECURE_ANYONE_ACCOUNT`（0xFF，与 SKFDemo 一致）。
-   - [ ] `closeCurrentApplication()`：`SKF_CloseApplication` 失败时保留 `m_app`，避免句柄泄漏/状态失同步。
-   - [ ] `refreshDevices()`：枚举失败时清空旧设备列表或给出提示，避免设备移除后仍可点击“连接”。
-   - [ ] `applyLabel()`：校验标签本地编码后字节数不超过 32，给出明确提示。
-   - [ ] `parseHexBytes()`：兼容 `0x` 前缀输入。
-   - [ ] `SkfApi` 处理缺失导出函数的返回错误，避免界面显示 `0xFFFFFFFF 未知错误码`。
+   - [x] `createApplication()`：默认 `dwCreateFileRights` 改为 `SECURE_ANYONE_ACCOUNT`（0xFF，与 SKFDemo 一致）。
+   - [x] `closeCurrentApplication()`：`SKF_CloseApplication` 失败时保留 `m_app`，避免句柄泄漏/状态失同步。
+   - [x] `refreshDevices()`：枚举失败时清空旧设备列表并更新 UI，避免设备移除后仍可点击“连接”。
+   - [x] `applyLabel()`：校验标签本地编码后字节数最多 31 字节（`Label[32]` 保留结尾 `\0`），给出明确提示。
+   - [x] `parseHexBytes()`：兼容 `0x` 前缀输入。
+   - [x] `SkfApi` 处理缺失导出函数的返回错误（`-1` 显示“未找到导出函数”），避免界面显示 `0xFFFFFFFF 未知错误码`。
 2. DevAuth 便捷流程（待确认）
    - [ ] 评估增加“自动生成认证数据”：`SKF_GenRandom(8)` → `SKF_SetSymmKey(SMS4_ECB, "1234567812345678")` → `SKF_EncryptInit` → `SKF_Encrypt(16 字节)` → `SKF_DevAuth`。
    - [ ] 如允许，按厂家头文件定义 packed 的 `BLOCKCIPHERPARAM`（44 字节）并封装相关接口。
